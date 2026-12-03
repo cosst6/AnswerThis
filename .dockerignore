@@ -1,0 +1,7 @@
+**/node_modules
+frontend/.next
+frontend/out
+.git
+docs
+.env
+**/__pycache__
