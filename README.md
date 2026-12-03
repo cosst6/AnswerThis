@@ -4,7 +4,9 @@
 sentence cites a paper, check whether each citation really supports its sentence,
 and see each paper's citation map.**
 
-![Answer with checked citations](docs/media/2-answer.png)
+[![Demo: search, answer with checked citations, citation map](docs/media/demo.gif)](docs/media/demo.mp4)
+
+*Demo (click for the full-quality MP4).*
 
 ## Why I built it
 
@@ -42,7 +44,9 @@ Details and next steps: [`eval/README.md`](eval/README.md).
 |---|---|
 | ![](docs/media/3-answer-and-results.png) | ![](docs/media/4-citation-map.png) |
 
-Demo video: [`docs/media/demo.mp4`](docs/media/demo.mp4)
+![Answer with checked citations](docs/media/2-answer.png)
+
+Full demo video: [`docs/media/demo.mp4`](docs/media/demo.mp4)
 
 ## How it works
 
