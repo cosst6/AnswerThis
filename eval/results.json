@@ -1,0 +1,22 @@
+{
+  "papers": 259,
+  "pairs_each": 259,
+  "similarity (BAAI/bge-small-en-v1.5)": {
+    "auc": 0.765,
+    "mean_score": {
+      "real": 0.862,
+      "wrong": 0.794
+    },
+    "threshold_for_90pct_recall": 0.777,
+    "false_support_at_90pct_recall": 0.606
+  },
+  "cross-encoder (jinaai/jina-reranker-v1-tiny-en)": {
+    "auc": 0.824,
+    "mean_score": {
+      "real": 0.879,
+      "wrong": 0.731
+    },
+    "threshold_for_90pct_recall": 0.795,
+    "false_support_at_90pct_recall": 0.459
+  }
+}
