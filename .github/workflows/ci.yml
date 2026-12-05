@@ -34,3 +34,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t paper-map .
+      # Deploy the image to a throwaway Kubernetes cluster (kind) and smoke-test it.
+      - uses: helm/kind-action@v1
+        with: { cluster_name: papermap }
+      - run: kind load docker-image paper-map:latest --name papermap
+      - run: kubectl apply -f k8s/
+      - run: kubectl rollout status deploy/papermap-db --timeout=180s
+      - run: kubectl rollout status deploy/papermap --timeout=300s
+      - name: Smoke test through the Service
+        run: |
+          kubectl port-forward svc/papermap 8080:80 &
+          for i in $(seq 1 30); do curl -sf localhost:8080/api/health && break; sleep 1; done
+          curl -sf localhost:8080/api/ready
+          curl -sf localhost:8080/api/stats
+          curl -sf localhost:8080/ | grep -qi "paper map"
+          curl -sf localhost:8080/metrics | grep 'papermap_http_requests_total{method="GET",route="/api/stats",status="200"}'
+      - name: Debug info on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl describe pods
+          kubectl logs -l app=papermap --tail=100 --all-containers

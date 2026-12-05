@@ -3,14 +3,20 @@
 POST /api/search   find papers on arXiv + OpenAlex, store them, rank by meaning
 POST /api/answer   short answer where each sentence cites a paper, plus a citation check
 GET  /api/graph/ID which papers this one cites, and which papers cite it
+GET  /api/health   liveness: the process is up
+GET  /api/ready    readiness: the database answers (Kubernetes waits for this)
+GET  /metrics      Prometheus metrics: request counts and latency per route
 """
 import os
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+import psycopg
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -29,6 +35,28 @@ async def lifespan(_app):
 app = FastAPI(title="Paper Map", version="1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
+# ---- Prometheus metrics ----
+# Labelled by the route TEMPLATE (e.g. /api/graph/{paper_id:path}), not the raw URL,
+# so the number of time series stays small however many papers people open.
+REQUESTS = Counter("papermap_http_requests_total", "HTTP requests", ["method", "route", "status"])
+LATENCY = Histogram("papermap_http_request_seconds", "HTTP request latency in seconds", ["method", "route"],
+                    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30))
+
+
+@app.middleware("http")
+async def record_metrics(request: Request, call_next):
+    t0 = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        if route != "/metrics":
+            REQUESTS.labels(request.method, route, str(status)).inc()
+            LATENCY.labels(request.method, route).observe(time.perf_counter() - t0)
+
 
 class SearchIn(BaseModel):
     query: str = Field(min_length=3, max_length=300)
@@ -44,6 +72,22 @@ class AnswerIn(BaseModel):
 @app.get("/api/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/api/ready")
+def ready():
+    """Readiness probe: only take traffic once Postgres answers."""
+    try:
+        with psycopg.connect(config.DATABASE_URL, connect_timeout=3) as c:
+            c.execute("SELECT 1")
+    except Exception as e:
+        raise HTTPException(503, f"database not ready: {type(e).__name__}")
+    return {"ok": True}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/api/stats")

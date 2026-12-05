@@ -1,0 +1,53 @@
+# Paper Map web app + API (the Docker image from ./Dockerfile).
+# Optional AI keys: kubectl create secret generic papermap-keys --from-literal=GEMINI_API_KEY=...
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: papermap
+  labels: { app: papermap }
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # new pods must be ready before old ones stop
+  selector:
+    matchLabels: { app: papermap }
+  template:
+    metadata:
+      labels: { app: papermap }
+      annotations:   # lets a standard Prometheus setup find and scrape /metrics
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: app
+          image: paper-map:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: papermap-db, key: DATABASE_URL } }
+          envFrom:
+            - secretRef: { name: papermap-keys, optional: true }
+          startupProbe:     # model loading at start can take a while
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:    # restart the pod if the process hangs
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+          readinessProbe:   # only send traffic once the database answers
+            httpGet: { path: /api/ready, port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 250m, memory: 768Mi }
+            limits: { memory: 1536Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: papermap
+spec:
+  selector: { app: papermap }
+  ports: [{ name: http, port: 80, targetPort: http }]

@@ -57,3 +57,26 @@ def test_split_and_parse_citations():
     assert len(sents) == 2
     assert answer.parse_citations(sents[1]) == [2, 3]
     assert answer.parse_citations("no cite here") == []
+
+
+def test_metrics_endpoint_counts_requests_by_route():
+    # No `with`: the app's startup (database + model loading) is not run.
+    from fastapi.testclient import TestClient
+    from app import main
+
+    tc = TestClient(main.app)
+    assert tc.get("/api/health").json() == {"ok": True}
+    r = tc.get("/metrics")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/plain")
+    assert 'papermap_http_requests_total{method="GET",route="/api/health",status="200"}' in r.text
+    assert "papermap_http_request_seconds_bucket" in r.text
+    assert 'route="/metrics"' not in r.text  # scrapes are not counted
+
+
+def test_ready_is_503_without_database(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import config, main
+
+    monkeypatch.setattr(config, "DATABASE_URL", "postgresql://nobody:x@127.0.0.1:1/none")
+    assert TestClient(main.app).get("/api/ready").status_code == 503

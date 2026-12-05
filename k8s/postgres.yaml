@@ -1,0 +1,64 @@
+# Postgres 16 with the pgvector extension, for Paper Map.
+# Demo setup: one replica and a 1 GiB volume. For real production use a
+# managed database (e.g. AWS RDS / Cloud SQL) and point DATABASE_URL at it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: papermap-db
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: postgres   # demo value, same as docker-compose.yml; change it for any real cluster
+  DATABASE_URL: postgresql://postgres:postgres@papermap-db:5432/papermap
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: papermap-db
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: papermap-db
+  labels: { app: papermap-db }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }   # a single volume can't be mounted by two pods at once
+  selector:
+    matchLabels: { app: papermap-db }
+  template:
+    metadata:
+      labels: { app: papermap-db }
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: papermap }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: papermap-db, key: POSTGRES_PASSWORD } }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres"] }
+            periodSeconds: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: papermap-db }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: papermap-db
+spec:
+  selector: { app: papermap-db }
+  ports: [{ port: 5432, targetPort: 5432 }]

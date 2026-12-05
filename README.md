@@ -67,7 +67,7 @@ Next.js + Tailwind page ──► FastAPI ──► arXiv API + OpenAlex API
 | Search by meaning | fastembed, `BAAI/bge-small-en-v1.5` |
 | Answer writing | Gemini / Groq, any model (optional; without a key it picks the best sentence from each paper) |
 | Citation check | `jinaai/jina-reranker-v1-tiny-en` cross-encoder |
-| Ops | Docker, docker compose, GitHub Actions CI (tests + lint + build + Docker), Render blueprint |
+| Ops | Docker, docker compose, Kubernetes manifests (health/readiness probes, rolling updates), Prometheus `/metrics`, GitHub Actions CI (tests + lint + build + deploy to a kind cluster + smoke test), Render blueprint |
 
 The page is built as static files and served by FastAPI, so the whole app is **one service + one database**.
 
@@ -90,6 +90,22 @@ cd ../frontend && npm ci
 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run dev   # page on :3000
 ```
 
+**On Kubernetes** (any cluster; here a local [kind](https://kind.sigs.k8s.io/) one):
+
+```bash
+docker build -t paper-map .
+kind create cluster --name papermap
+kind load docker-image paper-map:latest --name papermap
+kubectl apply -f k8s/                     # Postgres + pgvector, then 2 app pods behind a Service
+kubectl rollout status deploy/papermap
+kubectl port-forward svc/papermap 8000:80 # then open http://localhost:8000
+```
+
+- `/api/health` is the liveness probe (restart if the process hangs); `/api/ready` is the readiness probe (no traffic until Postgres answers), so rolling updates never send requests to a pod that can't serve them.
+- `/metrics` serves Prometheus metrics: request count and latency per route (`papermap_http_requests_total`, `papermap_http_request_seconds`). Pods carry the usual `prometheus.io/scrape` annotations.
+- CI does exactly this on every push: it deploys the freshly built image to a throwaway kind cluster and smoke-tests it through the Service.
+- The bundled Postgres is a demo (one replica, demo password in `k8s/postgres.yaml`); for real use, point `DATABASE_URL` at a managed database.
+
 **Tests:** `cd backend && pytest` (the API test uses a real Postgres and skips if none is running).
 
 ## Deploy free on Render
@@ -109,6 +125,8 @@ takes about a minute to wake; the free database expires after 30 days.
 | POST | `/api/answer` `{query, ids?}` | answer with citations + per-sentence check |
 | GET | `/api/graph/{id}` | references and citing papers |
 | GET | `/api/stats` | papers stored |
+| GET | `/api/health`, `/api/ready` | liveness / readiness (database reachable) |
+| GET | `/metrics` | Prometheus metrics |
 
 ## Limits
 
